@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rejse mod et sort hul</title>
+<meta name="claude:search" content="En interaktiv, ray-traced simulation af et sort hul med lysende akkretionsskive og gravitationel linsevirkning, valgfrit roterende (Kerr). Man flyver tættere på, falder frit gennem begivenhedshorisonten til singulariteten, eller kaster en sonde ind og ser den fryse fast og blegne. To ure viser tidsforlængelsen, og et lille kort viser positionen set fra siden. Mørk, rumagtig side, der ligner sorte huller fra filmen Interstellar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#06070b;--bg2:#0d1018;--ink:#ece8df;--mute:#9aa0ad;--acc:#ff9a3c;--cool:#8ab8ff;--line:#232836}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Sora,system-ui,sans-serif;line-height:1.05;margin:0}
+button,select{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:14px 20px 12px;border-bottom:1px solid var(--line)}
+.top h1{font-size:clamp(22px,3vw,32px)}
+.top p{margin:0;color:var(--mute);font-size:15px}
+</style>
+<header class="top">
+  <h1>Rejse mod et sort hul</h1>
+  <p>Flyv tættere på, fald ind, eller kast en sonde – og se tiden opføre sig mærkeligt.</p>
+</header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.app{grid-template-columns:minmax(0,1fr) 380px}}
+.view{position:relative;height:62vh;min-height:360px;background:#000;touch-action:none;cursor:grab;overflow:hidden}
+@media(min-width:900px){.view{height:calc(100vh - 62px);min-height:560px}}
+.view:active{cursor:grabbing}
+#gl,#ov{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ov{pointer-events:none}
+.hint{position:absolute;left:12px;bottom:12px;font-size:13px;color:#cfd3dc;background:#0009;padding:6px 10px;border-radius:8px;pointer-events:none;max-width:calc(100% - 260px)}
+.look{position:absolute;right:12px;top:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.look button{background:#0b0e16cc;border:1px solid #ffffff2a;border-radius:999px;padding:8px 14px;min-height:40px;font-size:14px;cursor:pointer}
+.look button:hover{border-color:var(--acc)}
+.scale{position:absolute;left:12px;top:12px;font-size:13px;color:#e6e8ee;background:#0009;padding:6px 10px;border-radius:8px;pointer-events:none;max-width:45%}
+.hud{position:absolute;left:50%;top:64px;transform:translateX(-50%);width:min(560px,calc(100% - 24px));background:#05070cd9;border:1px solid #ffffff22;border-radius:12px;padding:10px 14px;font-size:15px;text-align:center;pointer-events:none;display:none}
+.hud b{color:var(--acc)}
+#map{position:absolute;right:12px;bottom:12px;width:min(230px,42%);aspect-ratio:23/15;background:#03050acc;border:1px solid #ffffff1f;border-radius:10px;pointer-events:none}
+#err{position:absolute;inset:0;display:none;place-items:center;padding:24px;text-align:center;color:var(--mute)}
+</style>
+<div class="app">
+<section class="view" id="view" aria-label="Simuleret udsigt mod det sorte hul">
+  <canvas id="gl"></canvas>
+  <canvas id="ov"></canvas>
+  <div class="look">
+    <button id="lookIn" type="button">Kig mod hullet</button>
+    <button id="lookOut" type="button">Kig væk fra hullet</button>
+  </div>
+  <div class="scale" id="scaleTxt"></div>
+  <div class="hud" id="hud" role="status"></div>
+  <canvas id="map" aria-label="Kort set fra siden"></canvas>
+  <div class="hint" id="hint">Træk for at kigge rundt · scroll eller ↑ ↓ for at flyve</div>
+  <div id="err">Din browser understøtter ikke WebGL, så simuleringen kan ikke vises. Tallene til højre virker stadig.</div>
+</section>
+
+<style>
+.panel{background:var(--bg2);padding:20px;display:flex;flex-direction:column;gap:18px;border-left:1px solid var(--line)}
+.big{font-size:15px;color:var(--mute)}
+.big{display:flex;flex-direction:column}
+.big span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.45;height:2.9em}
+.big b{display:block;font:700 clamp(24px,3vw,32px)/1.15 Sora,sans-serif;color:var(--acc);margin:4px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clock span{display:block;height:2.6em;line-height:1.3}
+.clocks{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.clock{background:#ffffff08;border-radius:12px;padding:12px}
+.clock span{font-size:13px;color:var(--mute)}
+.clock div{font:600 19px/1.2 "IBM Plex Sans",sans-serif;font-variant-numeric:tabular-nums;margin-top:4px}
+.clock.far div{color:var(--cool)}
+.lbl{font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px;margin:4px 0 0}
+input[type=range]:disabled{opacity:.4}
+.ticks{position:relative;height:30px;font-size:11.5px;color:var(--mute)}
+.ticks i{position:absolute;top:0;transform:translateX(-50%);font-style:normal;white-space:nowrap;text-align:center;line-height:1.2}
+.ticks i::before{content:"";display:block;width:1px;height:6px;background:var(--mute);margin:0 auto 2px}
+.fly,.exp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fly button,.exp button,.chips button,.seg button,.reset{min-height:44px;border-radius:10px;border:1px solid var(--line);background:#ffffff0a;cursor:pointer;padding:6px 10px;font-size:15px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.fly button:hover:not(:disabled),.exp button:hover:not(:disabled),.chips button:hover:not(:disabled),.reset:hover{border-color:var(--acc)}
+.fly .in{background:var(--acc);color:#1a0d00;border-color:var(--acc);font-weight:600}
+.exp .stop{grid-column:1/-1;background:var(--cool);color:#06101f;border-color:var(--cool);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:38px;font-size:14px;padding:4px 12px;border-radius:999px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.seg button{border:0;border-radius:0;background:transparent}
+.seg button[aria-pressed=true]{background:var(--cool);color:#06101f;font-weight:600}
+select{width:100%;min-height:44px;border-radius:10px;background:#ffffff0a;border:1px solid var(--line);padding:0 10px;font-size:16px}
+select option{background:var(--bg2)}
+.sw{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+.sw input{width:22px;height:22px;accent-color:var(--acc);margin:0}
+.sw small{display:block;color:var(--mute);font-size:13px}
+dl{margin:0;display:grid;grid-template-columns:minmax(0,1fr) 9.5em;gap:7px 14px;font-size:14.5px}
+dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.minfo,.sub{margin:8px 0 0;font-size:13.5px;color:var(--mute)}
+.note{font-size:13.5px;color:#ffcf9a;margin:0;min-height:1em}
+.h{font:600 15px/1.2 Sora,sans-serif;margin:0 0 10px;color:var(--ink)}
+</style>
+<aside class="panel" aria-label="Kontrolpanel">
+  <div class="big"><span id="bigPre">1 time på dit ur svarer til</span>
+    <b id="eqv">–</b>
+    <span id="bigPost">langt væk fra hullet, fx på Jorden.</span></div>
+
+  <div class="clocks">
+    <div class="clock"><span id="cYouL">Dit ur</span><div id="cYou">00:00:00</div></div>
+    <div class="clock far"><span id="cFarL">Ur langt væk</span><div id="cFar">00:00:00</div></div>
+  </div>
+
+  <div>
+    <div class="lbl"><span>Afstand (logaritmisk)</span><span id="rTxt">–</span></div>
+    <input id="dist" type="range" min="0" max="1000" step="1" value="1000" aria-label="Afstand til det sorte hul">
+    <div class="ticks" id="ticks"></div>
+  </div>
+
+  <div class="fly">
+    <button id="flyOut" type="button">◀ Væk</button>
+    <button id="flyIn" class="in" type="button">Tættere ▶</button>
+  </div>
+
+  <div>
+    <div class="lbl" style="margin-bottom:8px"><span>Hop til</span></div>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div>
+    <p class="h">Eksperimenter</p>
+    <div class="exp">
+      <button id="bFall" type="button">Sluk motoren og fald frit</button>
+      <button id="bProbe" type="button">Kast en sonde ind</button>
+      <button id="bStop" class="stop" type="button" hidden>Stop og vend tilbage</button>
+    </div>
+    <p class="sub" id="expNote">Begge starter fra din nuværende afstand.</p>
+  </div>
+
+  <div>
+    <div class="lbl" style="margin-bottom:8px"><span>Hvordan befinder du dig her?</span></div>
+    <div class="seg">
+      <button id="mStatic" type="button" aria-pressed="true">Svæver stille</button>
+      <button id="mOrbit" type="button" aria-pressed="false">I kredsløb</button>
+    </div>
+  </div>
+
+  <div>
+    <label class="sw"><input type="checkbox" id="kerr"><span>Roterende hul (Kerr)<small>Tungere at regne. Slå fra, hvis det hakker.</small></span></label>
+    <div id="spinBox" hidden>
+      <div class="lbl"><span>Rotation, a/M</span><span id="spinTxt">0,90</span></div>
+      <input id="spin" type="range" min="0" max="998" step="1" value="900" aria-label="Hullets rotation">
+    </div>
+  </div>
+
+  <div>
+    <div class="lbl" style="margin-bottom:8px"><label for="mass">Hullets masse</label></div>
+    <select id="mass">
+      <option value="10">Stjernehul · 10 solmasser</option>
+      <option value="4.1e6" selected>Sagittarius A* · 4,1 mio. solmasser</option>
+      <option value="1e8">Gargantua (Interstellar) · 100 mio. solmasser</option>
+    </select>
+    <p class="minfo" id="minfo"></p>
+  </div>
+
+  <dl id="rows"></dl>
+  <p class="note" id="note"></p>
+  <button class="reset" id="reset" type="button">Nulstil urene</button>
+</aside>
+</div>
+
+<style>
+.learn{max-width:1240px;margin:0 auto;padding:40px 20px 56px}
+.learn h2{font-size:clamp(26px,3vw,36px);margin-bottom:8px}
+.learn>p{color:var(--mute);max-width:68ch;margin:0 0 26px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:26px 34px}
+.cols h3{font:600 17px/1.3 Sora,sans-serif;margin:0 0 6px;color:var(--acc)}
+.cols p{margin:0;font-size:15.5px;color:#cfd2da}
+.formula{margin-top:34px;padding:18px 20px;background:var(--bg2);border-radius:14px;display:flex;flex-wrap:wrap;gap:12px 40px;align-items:center}
+.formula code{font:500 19px/1.4 "IBM Plex Sans",sans-serif;color:var(--ink)}
+.formula span{color:var(--mute);font-size:14.5px;max-width:60ch}
+</style>
+<section class="learn">
+  <h2>Hvad er det, du ser?</h2>
+  <p>Simuleringen sender en lysstråle ud fra hver pixel og følger dens krumme bane gennem rumtiden omkring hullet – som udgangspunkt et ikke-roterende (Schwarzschild) hul, og med Kerr slået til et roterende. Afstande måles i Schwarzschild-radier, r<sub>s</sub>.</p>
+  <div class="cols">
+    <div><h3>Begivenhedshorisonten · 1 r<sub>s</sub></h3><p>Grænsen hvorfra intet, heller ikke lys, slipper ud. Den sorte skygge ser cirka 2,6 gange større ud end selve horisonten, fordi lyset bøjes rundt om den.</p></div>
+    <div><h3>Fotonsfæren · 1,5 r<sub>s</sub></h3><p>Her kan lys gå i cirkel om hullet. Den tynde, lysende ring langs skyggens kant er lys, der har snoet sig en eller flere gange rundt, før det nåede dig.</p></div>
+    <div><h3>Skiven over og under hullet</h3><p>Skiven ligger fladt, men lyset fra dens bagside bøjes op over og ned under hullet. Den side, der roterer mod dig, er lysere og blålig (Doppler-effekt).</p></div>
+    <div><h3>Frit fald</h3><p>Slukker du motoren, falder du vægtløst. På dit eget ur tager turen gennem horisonten og ind til singulariteten en begrænset tid. Set udefra bliver du langsommere og langsommere og når aldrig horisonten – Schwarzschild-tiden vokser mod uendelig.</p></div>
+    <div><h3>Sonden der fryser fast</h3><p>Kaster du en sonde ind, ser du den gå langsommere, blive rødere og svagere, og til sidst stå stille ved horisonten. I sonden egen tid falder den bare ind – det sidste lys, den sender, er bare uendelig længe om at nå dig.</p></div>
+    <div><h3>Det roterende hul</h3><p>Rotation trækker rummet med rundt. Skyggen bliver skæv og fladtrykt på den ene side, horisonten krymper, og skivens inderkant (ISCO) rykker tættere på. Inde i ergosfæren kan intet stå stille, så her svæver du med rundt i den roterende rumtid.</p></div>
+  </div>
+  <div class="formula">
+    <code>dτ/dt = √(1 − r<sub>s</sub>/r)</code>
+    <span>Svævende observatør uden rotation: dτ er din tid, dt tiden langt væk. I kredsløb gælder √(1 − 1,5·r<sub>s</sub>/r). I Interstellar svarer 1 time til 7 år, hvilket kræver en faktor på ca. 61.000 – meget tæt på horisonten.</span>
+  </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const Lmin=-12, Lmax=Math.log10(49);
+let sTarget=0, sCur=0, flyDir=0, mode='static', yaw=0, pitch=0, az=0;
+let tYou=0, tFar=0;
+let state='free', fall=null, probe=null;
+const GEO={kerr:false,spin:.9};
+
+/* ---------- formatting ---------- */
+const nf=(x,d=0)=>x.toLocaleString('da-DK',{maximumFractionDigits:d,minimumFractionDigits:0});
+function sig(x){ if(!isFinite(x)) return '∞'; if(x>=1e6||x<1e-3&&x>0){const e=Math.floor(Math.log10(x));return nf(x/10**e,2)+'·10'+String(e).replace(/-/,'⁻').replace(/\d/g,c=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[c]);} return nf(x,x<10?3:x<1000?1:0); }
+function dur(s){
+  if(!isFinite(s)) return '∞';
+  const Y=31557600,D=86400;
+  if(s<1e-3) return sig(s)+' sek';
+  if(s<60) return nf(s,s<1?4:1)+' sek';
+  if(s<3600) return Math.floor(s/60)+' min '+Math.floor(s%60)+' sek';
+  if(s<D) return Math.floor(s/3600)+' t '+Math.floor(s%3600/60)+' min';
+  if(s<Y) return Math.floor(s/D)+' dage '+Math.floor(s%D/3600)+' t';
+  if(s<1e4*Y){const y=Math.floor(s/Y);return nf(y)+' år '+Math.floor(s%Y/D)+' dage';}
+  return sig(s/Y)+' år';
+}
+function hms(s){ if(!isFinite(s)) return '∞'; if(s<1) return dur(s); if(s<1e6){const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return [h,m,x].map(v=>String(v).padStart(2,'0')).join(':');} return dur(s); }
+function len(m){
+  const a=Math.abs(m);
+  if(a>=1e9) return sig(m/1e3)+' km';
+  if(a>=1e3) return nf(m/1e3,a<1e5?1:0)+' km';
+  if(a>=1) return nf(m,1)+' m';
+  if(a>=1e-2) return nf(m*100,1)+' cm';
+  if(a>=1e-3) return nf(m*1000,1)+' mm';
+  if(a>=1e-6) return nf(m*1e6,1)+' µm';
+  return sig(m)+' m';
+}
+function gees(a){ const g=a/9.81; if(g>=1000||g<0.01) return sig(g)+' g'; return nf(g,g<1?3:g<10?1:0)+' g'; }
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+
+/* ---------- geometry (rs = 1, M = 1/2) ---------- */
+function geo(){const a=GEO.kerr?GEO.spin*.5:0, d=Math.sqrt(.25-a*a);return {a,rp:.5+d,rm:.5-d};}
+function iscoOf(s){const z1=1+Math.cbrt(1-s*s)*(Math.cbrt(1+s)+Math.cbrt(1-s)),z2=Math.sqrt(3*s*s+z1*z1);return .5*(3+z2-Math.sqrt((3-z1)*(3+z1+2*z2)));}
+function photonOf(s){return 1+Math.cos(2/3*Math.acos(-s));}
+const curIsco=()=>GEO.kerr?iscoOf(GEO.spin):3;
+const curPhot=()=>GEO.kerr?photonOf(GEO.spin):1.5;
+/* equatorial quantities at r=rp+x */
+function eq(x){
+  const G=geo(), r=G.rp+x, a=G.a, D=x*(x+G.rp-G.rm), A=(r*r+a*a)**2-a*a*D;
+  const alpha=Math.sqrt(r*r*D/A);
+  const Om=Math.SQRT1_2/(r**1.5+a*Math.SQRT1_2);
+  const d=(1-1/r)+2*(a/r)*Om-(A/(r*r))*Om*Om;
+  return {r,a,D,A,alpha,Om,ut:d>0?1/Math.sqrt(d):NaN};
+}
+const xFrom=s=>10**(Lmin+(1-s)*(Lmax-Lmin));
+const sFrom=x=>1-(Math.log10(Math.max(x,1e-14))-Lmin)/(Lmax-Lmin);
+const curX=()=>xFrom(sCur);
+function xForR(r){return Math.max(r-geo().rp,1e-14);}
+function xMiller(){let lo=-14,hi=2;for(let i=0;i<70;i++){const m=(lo+hi)/2;if(1/eq(10**m).alpha>61362)lo=m;else hi=m;}return 10**((lo+hi)/2);}
+
+/* ---------- ticks & presets ---------- */
+function drawTicks(){
+  const rp=geo().rp;
+  const marks=[[49+rp-1,'50'],[10,'10 r<sub>s</sub>'],[curIsco(),'ISCO'],[curPhot(),'foton'],[rp*1.01,'+1 %'],[rp+1e-6,'+10⁻⁶'],[rp+1e-11,'+10⁻¹¹']];
+  $('ticks').innerHTML=marks.map(([r,t])=>`<i style="left:${clamp(sFrom(r-rp),0,1)*100}%">${t}</i>`).join('');
+}
+const presets=[['Langt væk',()=>48],['Skivens kant',()=>xForR(10)],['ISCO',()=>xForR(curIsco())],['Fotonsfæren',()=>xForR(curPhot())],['1 % over horisonten',()=>geo().rp*.01],['1 time = 7 år',xMiller]];
+$('chips').innerHTML=presets.map(([t],i)=>`<button type="button" data-i="${i}">${t}</button>`).join('');
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||state!=='free')return;sTarget=clamp(sFrom(presets[b.dataset.i][1]()),0,1);});
+
+const dist=$('dist');
+dist.addEventListener('input',()=>{if(state==='free')sTarget=dist.value/1000;});
+function hold(btn,d){
+  const on=e=>{e.preventDefault();if(state==='free')flyDir=d;}, off=()=>{flyDir=0;};
+  btn.addEventListener('pointerdown',on);['pointerup','pointerleave','pointercancel'].forEach(ev=>btn.addEventListener(ev,off));
+  btn.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&state==='free')sTarget=clamp(sTarget+d*0.04,0,1);});
+}
+hold($('flyIn'),1);hold($('flyOut'),-1);
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||state!=='free')return;
+  if(e.key==='ArrowUp'||e.key==='w'){sTarget=clamp(sTarget+0.02,0,1);e.preventDefault();}
+  if(e.key==='ArrowDown'||e.key==='s'){sTarget=clamp(sTarget-0.02,0,1);e.preventDefault();}
+});
+
+function setMode(m){mode=m;$('mStatic').setAttribute('aria-pressed',m==='static');$('mOrbit').setAttribute('aria-pressed',m==='orbit');}
+$('mStatic').onclick=()=>setMode('static');$('mOrbit').onclick=()=>{if(state==='free')setMode('orbit');};
+$('reset').onclick=()=>{tYou=0;tFar=0;};
+$('lookIn').onclick=()=>{yaw=0;pitch=0;};
+$('lookOut').onclick=()=>{yaw=Math.PI;pitch=0;};
+
+const view=$('view');
+let drag=null;
+view.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY};view.setPointerCapture(e.pointerId);});
+view.addEventListener('pointermove',e=>{if(!drag)return;yaw-=(e.clientX-drag.x)*0.005;pitch=clamp(pitch+(e.clientY-drag.y)*0.005,-1.5,1.5);drag={x:e.clientX,y:e.clientY};$('hint').style.opacity=0;});
+view.addEventListener('pointerup',()=>drag=null);view.addEventListener('pointercancel',()=>drag=null);
+view.addEventListener('wheel',e=>{e.preventDefault();if(state==='free')sTarget=clamp(sTarget-e.deltaY*0.0005,0,1);},{passive:false});
+
+/* ---------- Kerr toggle ---------- */
+function setGeom(fn){
+  const r=geo().rp+curX();
+  fn();
+  const x=xForR(Math.max(r,geo().rp+1e-12));
+  sTarget=sCur=clamp(sFrom(x),0,1);
+  drawTicks();
+}
+$('kerr').addEventListener('change',e=>{
+  if(state!=='free')stopExp();
+  setGeom(()=>{GEO.kerr=e.target.checked;});
+  $('spinBox').hidden=!GEO.kerr;
+  $('bFall').disabled=$('bProbe').disabled=GEO.kerr;
+  $('expNote').textContent=GEO.kerr?'Frit fald og sonde findes kun i det ikke-roterende hul. Slå Kerr fra for at bruge dem.':'Begge starter fra din nuværende afstand.';
+  if(GEO.kerr&&!kerrReady())buildKerr();
+});
+$('spin').addEventListener('input',e=>{setGeom(()=>{GEO.spin=e.target.value/1000;});$('spinTxt').textContent=nf(GEO.spin,3);});
+
+/* ---------- units ---------- */
+const GMsun=1.32712e20, C=299792458;
+function units(){const M=+$('mass').value, GM=GMsun*M, rs=2*GM/(C*C);return {GM,rs,T0:rs/C};}
+
+/* ---------- free fall (Schwarzschild) ---------- */
+function etaFromTau(A,tau){let lo=0,hi=Math.PI;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(A*(m+Math.sin(m))<tau)lo=m;else hi=m;}return (lo+hi)/2;}
+function startFall(){
+  const R0=1+curX();
+  const A=R0**1.5/2, tauTot=Math.PI*A, etaH=Math.acos(2/R0-1);
+  fall={R0,E:Math.sqrt(1-1/R0),A,tauTot,tauH:A*(etaH+Math.sin(etaH)),etaH,tau:0,rate:tauTot/16,r:R0,x:R0-1,t:0,crossed:false,done:false};
+  setMode('static');enterExp('fall');
+  hud('Motoren er slukket. Du falder frit og føler dig <b>vægtløs</b>.');
+}
+function stepFall(dt){
+  const f=fall;if(f.done)return;
+  f.tau=Math.min(f.tau+dt*f.rate,f.tauTot*(1-2e-5));
+  const eta=etaFromTau(f.A,f.tau);
+  f.r=f.R0/2*(1+Math.cos(eta));
+  f.x=f.R0*Math.sin((eta+f.etaH)/2)*Math.sin((f.etaH-eta)/2);
+  if(eta<f.etaH){
+    const a=Math.sqrt(f.R0-1);
+    const lg=Math.log((a+Math.tan(eta/2))*Math.cos(f.etaH/2)*Math.cos(eta/2)/Math.sin((f.etaH-eta)/2));
+    f.t=lg+a*(eta+f.R0/2*(eta+Math.sin(eta)));
+  } else {
+    f.t=Infinity;
+    if(!f.crossed){f.crossed=true;hud('Du har krydset <b>begivenhedshorisonten</b>. Du mærkede intet særligt – men nu fører alle veje kun indad.');}
+  }
+  if(f.tau>=f.tauTot*(1-3e-5)){f.done=true;const u=units();hud('Du ramte <b>singulariteten</b> efter '+dur(f.tauTot*u.T0)+' på dit eget ur. Set udefra nåede du aldrig engang horisonten.');$('bStop').textContent='Start forfra';}
+}
+
+/* ---------- probe (Schwarzschild, you hover at R) ---------- */
+function startProbe(){
+  const R=1+curX(), xR=curX();
+  const A=R**1.5/2, etaH=Math.acos(2/R-1), a=Math.sqrt(R-1);
+  const rstarR=R+Math.log(xR), kR=Math.sqrt(xR/R);
+  const tO=[],tP=[],rr=[];
+  const N1=400,N2=500;
+  for(let i=0;i<N1+N2;i++){
+    const q=i<N1?1-0.98*i/(N1-1):0.02*10**(-10*(i-N1+1)/N2);
+    const eta=etaH*(1-q);
+    const x=R*Math.sin((eta+etaH)/2)*Math.sin((etaH-eta)/2), r=1+x;
+    const te=i===0?0:Math.log((a+Math.tan(eta/2))*Math.cos(etaH/2)*Math.cos(eta/2)/Math.sin((etaH-eta)/2))+a*(eta+R/2*(eta+Math.sin(eta)));
+    const tr=te+rstarR-(r+Math.log(x));
+    tO.push(kR*tr);tP.push(A*(eta+Math.sin(eta)));rr.push(r);
+  }
+  tO[0]=0;
+  const g=tO.map((_,i)=>{const j0=Math.max(0,i-1),j1=Math.min(tO.length-1,i+1);return clamp((tP[j1]-tP[j0])/Math.max(tO[j1]-tO[j0],1e-30),0,1);});
+  let iStar=g.findIndex(v=>v<0.02);if(iStar<0)iStar=g.length-1;
+  probe={R,tO,tP,rr,g,t:0,rate:tO[iStar]/9,tauH:A*(etaH+Math.sin(etaH)),frozen:false,seen:{r:R,g:1,tp:0}};
+  setMode('static');enterExp('probe');
+  hud('Sonden falder mod hullet. Hold øje med <b>dens ur</b> og farve.');
+}
+function stepProbe(dt){
+  const p=probe;p.t+=dt*p.rate;
+  const T=p.tO;let lo=0,hi=T.length-1;
+  if(p.t>=T[hi]){p.seen={r:p.rr[hi],g:p.g[hi],tp:p.tP[hi]};}
+  else{while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=p.t)lo=m;else hi=m;}
+    const k=(p.t-T[lo])/Math.max(T[hi]-T[lo],1e-30);
+    p.seen={r:p.rr[lo]+(p.rr[hi]-p.rr[lo])*k,g:p.g[lo]+(p.g[hi]-p.g[lo])*k,tp:p.tP[lo]+(p.tP[hi]-p.tP[lo])*k};}
+  if(!p.frozen&&p.seen.g<0.02){p.frozen=true;const u=units();hud('Sonden ser ud til at <b>fryse fast</b> ved horisonten og blegne bort. I sin egen tid krydsede den horisonten efter '+dur(p.tauH*u.T0)+'.');}
+}
+
+/* ---------- experiment state ---------- */
+let hudT=0;
+function hud(html){const h=$('hud');h.innerHTML=html;h.style.display='block';hudT=performance.now();}
+function enterExp(s){
+  state=s;flyDir=0;
+  dist.disabled=true;
+  ['flyIn','flyOut','bFall','bProbe','mOrbit'].forEach(id=>$(id).disabled=true);
+  $('bStop').hidden=false;$('bStop').textContent='Stop og vend tilbage';
+  yaw=0;pitch=0;
+}
+function stopExp(){
+  const back=state==='fall'?fall.R0:state==='probe'?probe.R:null;
+  state='free';fall=null;probe=null;
+  dist.disabled=false;
+  ['flyIn','flyOut','mOrbit'].forEach(id=>$(id).disabled=false);
+  $('bFall').disabled=$('bProbe').disabled=GEO.kerr;
+  $('bStop').hidden=true;$('hud').style.display='none';
+  if(back){sTarget=sCur=clamp(sFrom(back-1),0,1);}
+  $('cYouL').textContent='Dit ur';$('cFarL').textContent='Ur langt væk';
+}
+$('bFall').onclick=()=>{if(state==='free'&&!GEO.kerr)startFall();};
+$('bProbe').onclick=()=>{if(state==='free'&&!GEO.kerr)startProbe();};
+$('bStop').onclick=stopExp;
+
+/* ---------- panel ---------- */
+const MODES={
+ '10':{Tb:15000,thick:0,comp:1,expo:.85,info:'Et stjernehul trækker gas fra en ledsagerstjerne (den blå stjerne på himlen). Skiven er millioner af grader varm og lyser mest i røntgen. Her er den vist blåhvid.'},
+ '4.1e6':{Tb:2600,thick:1,comp:0,expo:1.3,info:'Mælkevejens centrale hul æder næsten intet. Gassen er en tynd, oppustet og svagt lysende sky, der ligner Event Horizon Telescope-billedet: en rødorange ring om skyggen.'},
+ '1e8':{Tb:4600,thick:0,comp:0,expo:1,info:'Gargantua fra Interstellar: en tynd, rolig og forholdsvis kølig gylden skive. Doppler-effekten, som filmen fjernede, er med her.'}
+};
+function rows(list){$('rows').innerHTML=list.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('');}
+function setBig(pre,val,post){$('bigPre').textContent=pre;$('eqv').textContent=val;$('bigPost').textContent=post;}
+function rTxt(r,x){return (x<1e-3&&x>0? nf(geo().rp,3)+' + '+sig(x) : nf(r,r<2?3:1))+' rₛ';}
+function tidal(GM,R){return 4*GM/(R**3);}
+function updatePanel(cam){
+  const u=units(), m=MODES[$('mass').value];
+  $('minfo').textContent=m.info;
+  $('scaleTxt').textContent='Skyggens diameter ≈ '+len(2*2.598*u.rs)+(GEO.kerr?' (uden rotation)':'');
+  let n='';
+  if(state==='fall'){
+    const f=fall, R=Math.max(f.r,1e-6)*u.rs, inside=f.r<1;
+    $('rTxt').textContent=nf(f.r,f.r<2?4:2)+' rₛ';
+    if(!f.crossed) setBig('Tid til horisonten på dit ur',dur((f.tauH-f.tau)*u.T0),'Ude fra ser det ud, som om du aldrig når den.');
+    else setBig('Tid til singulariteten på dit ur',f.done?'0 sek':dur((f.tauTot-f.tau)*u.T0),'Intet – heller ikke lys – kan nå ud herfra.');
+    const fr=1-1/f.r, S=Math.sqrt(Math.max(f.E*f.E-fr,0));
+    rows([['Afstand fra centrum',len(R)],[inside?'Under horisonten':'Over horisonten',len(Math.abs(f.x)*u.rs)],
+      ['Fart (målt af svævende)',inside?'ingen kan svæve her':nf(Math.min(S/f.E,1)*100,2)+' % af lysets'],
+      ['Lys lige ovenfra',inside?'rødforskudt ×'+sig(f.E+S):((f.E+S)>1?'rødforskudt ×'+sig(f.E+S):'blåforskudt ×'+sig(1/(f.E+S)))],
+      ['Hele turen (dit ur)',dur(f.tauTot*u.T0)],['Tidevandskraft (2 m krop)',gees(tidal(u.GM,R))]]);
+    $('cYou').textContent=hms(f.tau*u.T0);$('cFar').textContent=hms(f.t*u.T0);
+    $('cYouL').textContent='Dit ur, siden du slap';$('cFarL').textContent='Ur langt væk';
+    if(tidal(u.GM,R)/9.81>100) n='Tidevandskræfterne ville strække dig som spaghetti her. Ved de store huller sker det først tæt på singulariteten.';
+  } else if(state==='probe'){
+    const p=probe, s=p.seen;
+    $('rTxt').textContent=rTxt(p.R,p.R-1);
+    setBig(s.g<1e-6?'Som du ser det, står sondens ur nu':'Som du ser det, går sondens ur langsommere med',s.g<1e-6?'stille':'×'+sig(1/Math.max(s.g,1e-12)),'Dens lys bliver rødere og svagere i samme takt.');
+    rows([['Sonden ses ved',nf(s.r,s.r<1.01?6:3)+' rₛ'],['Sonden ses over horisonten',len((s.r-1)*u.rs)],['Lysets frekvens',sig(s.g*100)+' %'],['Lysstyrke',sig(s.g**4*100)+' %'],['Krydser horisonten (sondens ur)',dur(p.tauH*u.T0)],['Din afstand',len(p.R*u.rs)]]);
+    $('cYou').textContent=hms(p.t*u.T0);$('cFar').textContent=hms(s.tp*u.T0);
+    $('cYouL').textContent='Dit ur, siden kastet';$('cFarL').textContent='Sondens ur, som du ser det';
+  } else {
+    const x=cam.x, r=cam.r, R=r*u.rs;
+    $('rTxt').textContent=rTxt(r,x);
+    setBig('1 time på dit ur svarer til',dur(3600*cam.fac),'langt væk fra hullet, fx på Jorden.');
+    let l5='Raketkraft for at svæve', v5;
+    if(cam.useOrbit){l5='Fart i kredsløb';v5=GEO.kerr?'–':nf(Math.min(Math.sqrt(.5/(r-1)),1)*100,1)+' % af lysets';}
+    else v5=GEO.kerr?'–':gees(u.GM/(R*R)/Math.sqrt(x/r));
+    rows([['Afstand fra centrum',len(R)],['Over begivenhedshorisonten',len(x*u.rs)],['Tidsfaktor','×'+sig(cam.fac)],['Stjernelys blåforskudt','×'+sig(1/cam.alpha)],[l5,v5],['Tidevandskraft (2 m krop)',gees(tidal(u.GM,R))]]);
+    $('cYou').textContent=hms(tYou);$('cFar').textContent=hms(tFar);
+    const ph=curPhot(), is=curIsco();
+    if(mode==='orbit'&&!cam.orbitOK) n='Her findes intet kredsløb – du hænger her med raketmotor.';
+    else if(mode==='orbit'&&r<is) n='Kredsløb inden for ISCO er ustabile. Et lille puf, og du falder ind.';
+    if(GEO.kerr&&r<1) n+=(n?' ':'')+'Du er inde i ergosfæren: rummet roterer så hurtigt, at intet kan stå stille. Du bliver slæbt med rundt.';
+    if(!GEO.kerr&&r<1.5){const psi=Math.asin(Math.min(1,2.598*cam.alpha/r))*180/Math.PI;n+=(n?' ':'')+'Kig væk fra hullet: hele himlen er presset sammen i en kegle, der kun går '+(psi<0.01?sig(psi):nf(psi,1))+'° ud fra retningen lige væk.';}
+    if(tidal(u.GM,R)/9.81>100) n+=(n?' ':'')+'Tidevandskræfterne ville strække dig som spaghetti her. Store huller er mere skånsomme.';
+  }
+  $('note').textContent=n;
+}
+function camState(){
+  const x=curX(), e=eq(x), r=e.r;
+  const orbitOK=r>curPhot()*1.0001&&isFinite(e.ut);
+  const useOrbit=mode==='orbit'&&orbitOK;
+  const fac=useOrbit? e.ut : 1/e.alpha;
+  return {x,r,alpha:e.alpha,fac,useOrbit,orbitOK,D:e.D,Om:e.Om};
+}
+
+/* ---------- WebGL ---------- */
+const cv=$('gl'), ov=$('ov'), oc=ov.getContext('2d'), mp=$('map'), mc=mp.getContext('2d');
+const gl=cv.getContext('webgl',{antialias:false,alpha:false,premultipliedAlpha:false});
+const DEC='vec3 dec(vec3 c){return c/max(1.-c,.004);}vec3 enc(vec3 c){return c/(1.+c);}';
+const VS='attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
+const COMMON=`precision highp float;
+uniform vec2 uRes;uniform vec3 uE1,uF,uR,uU;uniform float uTan,uTime,uTb,uThick,uComp,uExpo;
+${DEC}
+float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+vec3(1.7,9.2,3.1);a*=.5;}return s/.97;}
+vec3 bb(float T){float t=T/100.;vec3 c;
+  c.r=t<=66.?1.:clamp(1.292936*pow(t-60.,-.1332047),0.,1.);
+  c.g=t<=66.?clamp(.3900816*log(t)-.6318414,0.,1.):clamp(1.1298909*pow(t-60.,-.0755148),0.,1.);
+  c.b=t>=66.?1.:(t<=19.?0.:clamp(.5432068*log(t-10.)-1.1962541,0.,1.));
+  return pow(c,vec3(2.2));}
+vec3 sky(vec3 d){
+  vec3 col=vec3(0.);
+  vec3 gp=normalize(vec3(.35,1.,.15));float lat=dot(d,gp);
+  float band=exp(-lat*lat*12.);
+  float dust=fbm(d*4.+2.);
+  float lanes=1.-.8*smoothstep(.45,.65,fbm(d*8.+7.))*smoothstep(.1,.6,band);
+  col+=band*(.006+.03*dust*dust)*lanes*vec3(1.,.88,.74);
+  col+=exp(-lat*lat*70.)*.022*lanes*vec3(1.,.82,.66);
+  for(int l=0;l<3;l++){
+    float sc=l==0?38.:(l==1?100.:240.);
+    vec3 p=d*sc;vec3 c=floor(p);float h=hash(c);
+    float th=.955-band*.04*float(l);
+    if(h>th){vec3 o=vec3(hash(c+1.3),hash(c+2.7),hash(c+5.1))*.7+.15;float dd=length(p-c-o);
+      float b=pow((h-th)/(1.-th),6.)*(l==0?14.:(l==1?5.:2.))+.08;
+      col+=bb(2600.+9500.*hash(c+9.))*b*exp(-dd*dd*30.);}
+  }
+  vec3 cd=normalize(vec3(-.9,.24,.3));float ca=acos(clamp(dot(d,cd),-1.,1.));
+  col+=uComp*bb(16000.)*(30.*smoothstep(.03,.026,ca)+.7*exp(-ca*40.)+.06*exp(-ca*8.));
+  return col;
+}
+vec3 skyShift(vec3 dir,float b){
+  vec3 sc=sky(dir)*(b*b/(1.+b*b/40.));
+  return mix(sc,vec3(dot(sc,vec3(.3,.5,.2)))*vec3(.62,.8,1.4),smoothstep(1.3,15.,b))*(b<1.?b*b:1.);
+}
+vec4 diskEm(float rr,float ang,float g,float rin){
+  float fr=pow(rin/rr,.75)*pow(max(1.-sqrt(rin/rr),0.),.25)/.488;
+  float Tobs=min(uTb*fr*g,40000.);
+  float g3=g*g*g;float I=fr*fr*fr*fr*g3/(1.+g3/10.);
+  float P=30.;float t1=mod(uTime,P),t2=mod(uTime+P*.5,P);float w1=1.-abs(2.*t1/P-1.);
+  float om=.8*pow(3./rr,1.5);
+  float a1=ang-om*t1,a2=ang-om*t2;
+  float d1=fbm(vec3(rr*2.4,2.2*cos(a1),2.2*sin(a1)));
+  float d2=fbm(vec3(rr*2.4+5.,2.2*cos(a2),2.2*sin(a2)));
+  float dn=mix(d2,d1,w1);
+  float rings=.88+.12*sin(rr*9.+dn*9.);
+  float dens=smoothstep(.3,.75,dn)*rings;
+  float edge=smoothstep(rin,rin+.2,rr)*smoothstep(12.5,8.,rr);
+  float al=clamp((.3+.7*dens)*edge*1.2,0.,.97)*(1.-.85*uThick);
+  vec3 em=bb(Tobs)*I*(.25+dens)*edge*2.6*(1.-.9*uThick);
+  return vec4(em,al);
+}
+vec4 volEm(vec3 pos,float rv,float g,float ds){
+  float H=.3*rv;
+  float rho=exp(-pos.y*pos.y/(H*H))*smoothstep(1.05,1.9,rv)*smoothstep(9.,4.,rv)*pow(2./rv,3.);
+  if(rho<.002)return vec4(0.);
+  float ang=atan(pos.z,pos.x)-uTime*.25*pow(2./rv,1.5);
+  float turb=.45+1.1*noise(vec3(rv*2.5,3.*cos(ang)+pos.y*2.,3.*sin(ang)));
+  return vec4(bb(min(uTb*g*pow(2./rv,.5),40000.))*rho*(g*g*g/(1.+g*g*g/10.))*ds*turb*.3,rho*ds*.08);
+}
+vec3 viewDir(){vec2 p=(gl_FragCoord.xy*2.-uRes)/uRes.y;return normalize(uF+p.x*uTan*uR+p.y*uTan*uU);}
+`;
+const FS_SCHW=COMMON+`
+uniform float uU0,uEo,uSo,uFo;
+void main(){
+  vec3 D=viewDir();
+  vec3 e1=uE1;float c=dot(D,e1);vec3 pp=D-c*e1;float st=length(pp);
+  vec3 e2=st>1e-6?pp/st:normalize(cross(e1,abs(e1.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+  float Eph=uEo+uSo*c;
+  if(Eph<=1e-7){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  float u=uU0;
+  float sg=(uEo*c+uSo)>0.?1.:-1.;
+  float w=-sg*u*sqrt(max(Eph*Eph-uFo*st*st,0.))/max(st,1e-7);
+  float phi=0.;vec3 col=vec3(0.);float T=1.;
+  float prevY=e1.y;int state=0;float uMax=max(1.,uU0);
+  for(int i=0;i<700;i++){
+    float dp=min(.03,.06*u/max(abs(w),1e-6));
+    float pu=u,pph=phi;
+    float um=u+.5*dp*w;float wm=w+.5*dp*(-u+1.5*u*u);
+    u+=dp*wm;w+=dp*(-um+1.5*um*um);phi+=dp;
+    float yf=cos(phi)*e1.y+sin(phi)*e2.y;
+    if(yf*prevY<0.){
+      float tt=prevY/(prevY-yf);
+      float uc=mix(pu,u,tt);float ph=mix(pph,phi,tt);float rr=1./uc;
+      if(rr>3.&&rr<12.5){
+        float cp=cos(ph),sp=sin(ph);
+        vec3 pos=(cp*e1+sp*e2)*rr;
+        vec3 dir=normalize(uc*(-sp*e1+cp*e2)-w*(cp*e1+sp*e2));
+        float v=sqrt(.5/(rr-1.));vec3 vd=normalize(vec3(-pos.z,0.,pos.x));
+        float dop=sqrt(1.-v*v)/(1.-v*dot(vd,-dir));
+        float g=dop*sqrt(1.-1./rr)/Eph;
+        vec4 e=diskEm(rr,atan(pos.z,pos.x),g,3.);
+        col+=T*e.rgb;T*=1.-e.a;
+      }
+    }
+    prevY=yf;
+    if(w>0.&&u>uMax){state=1;break;}
+    if(u>300.){state=1;break;}
+    if(w<0.&&u<.075){state=2;break;}
+    if(T<.02){state=1;break;}
+    if(uThick>.5){
+      float rv=1./u;
+      if(rv<9.&&rv>1.){
+        vec3 pos=(cos(phi)*e1+sin(phi)*e2)*rv;
+        vec3 dir=normalize(u*(-sin(phi)*e1+cos(phi)*e2)-w*(cos(phi)*e1+sin(phi)*e2));
+        float v=min(sqrt(.5/max(rv-1.,.05)),.7);vec3 vd=normalize(vec3(-pos.z,0.,pos.x)+1e-5);
+        float dop=sqrt(1.-v*v)/(1.-v*dot(vd,-dir));
+        float g=dop*sqrt(max(1.-1./rv,0.))/Eph;
+        float ds=min(dp/u*sqrt(1.+w*w/(u*u)),1.);
+        vec4 e=volEm(pos,rv,g,ds);
+        col+=T*e.rgb;T*=exp(-e.a);
+      }
+    }
+  }
+  if(state==2){
+    vec3 dir=normalize(u*(-sin(phi)*e1+cos(phi)*e2)-w*(cos(phi)*e1+sin(phi)*e2));
+    col+=T*skyShift(dir,1./Eph);
+  }
+  gl_FragColor=vec4(enc(col*uExpo),1.);
+}`;
+const FS_KERR=COMMON+`
+uniform vec3 uETh,uEPh;uniform float uA,uRc,uThc,uPhc,uDel,uRH,uIsco;
+vec2 utOm(float r,float a){float Om=.70710678/(pow(r,1.5)+a*.70710678);float A=(r*r+a*a)*(r*r+a*a)-a*a*(r*r-r+a*a);
+  float d=(1.-1./r)+2.*(a/r)*Om-(A/(r*r))*Om*Om;return vec2(d>0.?1./sqrt(d):-1.,Om);}
+void main(){
+  vec3 D=viewDir();
+  vec3 n=-vec3(dot(D,uE1),dot(D,uETh),dot(D,uEPh));
+  float a=uA,r=uRc;float s0=sin(uThc),c0=cos(uThc);
+  float Sig=r*r+a*a*c0*c0,Del=uDel,A=(r*r+a*a)*(r*r+a*a)-a*a*Del*s0*s0;
+  float om=a*r/A,vp=sqrt(A/Sig)*s0,al=sqrt(Sig*Del/A);
+  n.z=abs(n.z)<1e-3?(n.z<0.?-1e-3:1e-3):n.z;
+  float L=vp*n.z;float E=al+om*L;
+  if(E<=1e-6){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  float l=L/E;float pr=sqrt(Sig/Del)*n.x/E;float pth=sqrt(Sig)*n.y/E;
+  float Q=pth*pth+c0*c0*(l*l/(s0*s0)-a*a);
+  float K=(l-a)*(l-a)+Q;float QL=Q+l*l-a*a;
+  float vr=-Del*pr,mu=c0,vmu=s0*pth,phi=uPhc;
+  vec3 col=vec3(0.);float T=1.;int state=0;
+  float R2=sqrt(r*r+a*a);vec3 pos=vec3(R2*s0*cos(phi),r*c0,R2*s0*sin(phi));vec3 ppos=pos;
+  for(int i=0;i<900;i++){
+    float D0=r*r-r+a*a;float pd=a*(r*r+a*a-a*l)/max(D0,1e-7)-a+l/max(1.-mu*mu,1e-6);
+    float dl=min(min(.02/(r+1.),.05/max(abs(pd),1e-6)),min(.04*r/max(abs(vr),1e-6),.04/max(abs(vmu),1e-6)));
+    float ar0=2.*r*(r*r+a*a-a*l)-(r-.5)*K;
+    float am0=-QL*mu-2.*a*a*mu*mu*mu;
+    float rn=r+vr*dl+.5*ar0*dl*dl;float mn=clamp(mu+vmu*dl+.5*am0*dl*dl,-1.,1.);
+    float ar1=2.*rn*(rn*rn+a*a-a*l)-(rn-.5)*K;
+    float am1=-QL*mn-2.*a*a*mn*mn*mn;
+    vr+=.5*(ar0+ar1)*dl;vmu+=.5*(am0+am1)*dl;
+    float rm=.5*(r+rn),mm=.5*(mu+mn);float Dm=rm*rm-rm+a*a;
+    if(rn<uRH*1.01||Dm<=1e-7){state=1;break;}
+    float pphi=phi;
+    phi-=(a*(rm*rm+a*a-a*l)/Dm-a+l/max(1.-mm*mm,1e-6))*dl;
+    float pr0=r,pm=mu;r=rn;mu=mn;
+    float Rv=(r*r+a*a-a*l)*(r*r+a*a-a*l)-(r*r-r+a*a)*K;if(Rv>1e-3*r*r*r*r)vr=sign(vr)*sqrt(Rv);
+    float Mv=Q-QL*mu*mu-a*a*mu*mu*mu*mu;if(Mv>1e-3*max(Q,1e-3))vmu=sign(vmu)*sqrt(Mv);
+    ppos=pos;R2=sqrt(r*r+a*a);float sm=sqrt(max(1.-mu*mu,0.));
+    pos=vec3(R2*sm*cos(phi),r*mu,R2*sm*sin(phi));
+    if(mu*pm<0.){
+      float tt=pm/(pm-mu);float rr=mix(pr0,r,tt);float ph=mix(pphi,phi,tt);
+      if(rr>uIsco&&rr<12.5){
+        vec2 uo=utOm(rr,a);
+        if(uo.x>0.){float g=1./(E*uo.x*(1.-uo.y*l));
+          vec4 e=diskEm(rr,ph,clamp(g,0.,60.),uIsco);col+=T*e.rgb;T*=1.-e.a;}
+      }
+    }
+    if(uThick>.5&&r<9.){
+      vec2 uo=utOm(r,a);
+      if(uo.x>0.){float g=clamp(1./(E*uo.x*(1.-uo.y*l)),0.,60.);
+        vec4 e=volEm(pos,r,g,min(length(pos-ppos),1.));col+=T*e.rgb;T*=exp(-e.a);}
+    }
+    if(vr>0.&&r>14.){state=2;break;}
+    if(T<.02){state=1;break;}
+  }
+  if(state==2){col+=T*skyShift(normalize(pos-ppos),1./E);}
+  gl_FragColor=vec4(enc(col*uExpo),1.);
+}`;
+const FS_BRIGHT=`precision mediump float;varying vec2 v;uniform sampler2D t;uniform vec2 px;${DEC}
+void main(){vec3 c=dec(texture2D(t,v+px*vec2(-1.,-1.)).rgb)+dec(texture2D(t,v+px*vec2(1.,-1.)).rgb)+dec(texture2D(t,v+px*vec2(-1.,1.)).rgb)+dec(texture2D(t,v+px*vec2(1.,1.)).rgb);
+c*=.25;gl_FragColor=vec4(enc(max(c-.6,0.)),1.);}`;
+const FS_BLUR=`precision mediump float;varying vec2 v;uniform sampler2D t;uniform vec2 dir;${DEC}
+void main(){vec3 c=dec(texture2D(t,v).rgb)*.227;
+c+=(dec(texture2D(t,v+dir).rgb)+dec(texture2D(t,v-dir).rgb))*.1946;
+c+=(dec(texture2D(t,v+dir*2.).rgb)+dec(texture2D(t,v-dir*2.).rgb))*.1216;
+c+=(dec(texture2D(t,v+dir*3.).rgb)+dec(texture2D(t,v-dir*3.).rgb))*.054;
+c+=(dec(texture2D(t,v+dir*4.).rgb)+dec(texture2D(t,v-dir*4.).rgb))*.0162;
+gl_FragColor=vec4(enc(c),1.);}`;
+const FS_COMP=`precision mediump float;varying vec2 v;uniform sampler2D t,b;uniform float uT,uFade;${DEC}
+vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){vec3 c=dec(texture2D(t,v).rgb)+dec(texture2D(b,v).rgb)*.55;
+c*=.9;c=aces(c);c=pow(c,vec3(1./2.2));
+vec2 q=v-.5;c*=1.-.35*dot(q,q)*1.6;
+float n=fract(sin(dot(gl_FragCoord.xy+uT,vec2(12.9898,78.233)))*43758.5453);c+=(n-.5)*.018;
+gl_FragColor=vec4(c*uFade,1.);}`;
+const SCENE_U=['uRes','uE1','uF','uR','uU','uTan','uTime','uTb','uThick','uComp','uExpo'];
+let ok=!!gl, P={};
+function prog(fs,names){
+  let good=true;
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)){console.error(gl.getShaderInfoLog(o));good=false;}return o;};
+  const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,VS));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));
+  gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))good=false;
+  if(!good)return null;
+  const u={};names.forEach(n=>u[n]=gl.getUniformLocation(p,n));return {p,u};
+}
+if(ok){
+  P.schw=prog(FS_SCHW,SCENE_U.concat(['uU0','uEo','uSo','uFo']));
+  P.bright=prog(FS_BRIGHT,['t','px']);P.blur=prog(FS_BLUR,['t','dir']);P.comp=prog(FS_COMP,['t','b','uT','uFade']);
+  ok=!!(P.schw&&P.bright&&P.blur&&P.comp);
+}
+const kerrReady=()=>!!P.kerr;
+function buildKerr(){
+  if(!ok)return;
+  P.kerr=prog(FS_KERR,SCENE_U.concat(['uETh','uEPh','uA','uRc','uThc','uPhc','uDel','uRH','uIsco']));
+  if(!P.kerr){$('kerr').checked=false;$('kerr').dispatchEvent(new Event('change'));$('note').textContent='Din browser kunne ikke regne det roterende hul.';}
+}
+if(ok){
+  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+}else{$('err').style.display='grid';}
+
+function target(w,h){
+  const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR));
+  [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));
+  const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  return {t,fb,w,h};
+}
+let RT=null;
+function free(o){gl.deleteTexture(o.t);gl.deleteFramebuffer(o.fb);}
+let scale=Math.min(devicePixelRatio||1,2)*0.8, slowFrames=0;
+function resize(){
+  const w=Math.max(2,Math.round(cv.clientWidth*scale)),h=Math.max(2,Math.round(cv.clientHeight*scale));
+  if(cv.width!==w||cv.height!==h||!RT){
+    cv.width=w;cv.height=h;
+    if(RT)[RT.s,RT.a,RT.b].forEach(free);
+    const bw=Math.max(1,w>>2),bh=Math.max(1,h>>2);
+    RT={s:target(w,h),a:target(bw,bh),b:target(bw,bh)};
+  }
+}
+function pass(pr,dst,tex,setup){
+  gl.bindFramebuffer(gl.FRAMEBUFFER,dst?dst.fb:null);
+  gl.viewport(0,0,dst?dst.w:cv.width,dst?dst.h:cv.height);
+  gl.useProgram(pr.p);
+  tex.forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});
+  setup&&setup(pr.u);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+const norm=v=>{const l=Math.hypot(...v);return v.map(x=>x/l);};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const add=(a,b,k)=>a.map((x,i)=>x+b[i]*k);
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const EL=0.09;
+let camBasis=null, tanNow=Math.tan(35*Math.PI/180);
+
+function render(r,cam,now,obs){
+  resize();
+  const Pc=[Math.cos(EL)*Math.cos(az),Math.sin(EL),Math.cos(EL)*Math.sin(az)];
+  const f0=Pc.map(x=>-x), r0=norm(cross(f0,[0,1,0])), u0=cross(r0,f0);
+  const f1=norm(add(f0.map(x=>x*Math.cos(yaw)),r0,Math.sin(yaw)));
+  const r1=norm(cross(f1,u0));
+  const f2=norm(add(f1.map(x=>x*Math.cos(pitch)),u0,Math.sin(pitch)));
+  const up2=cross(r1,f2);
+  camBasis={Pc,f2,r1,up2};
+  const time=(now-t0)/1000;
+  const zf=clamp((Math.log10(Math.max(r,1.0001))-Math.log10(1.2))/(Math.log10(12)-Math.log10(1.2)),0,1);
+  tanNow=Math.tan((62-27*zf)*Math.PI/180);
+  const m=MODES[$('mass').value];
+  const useK=GEO.kerr&&P.kerr&&state==='free';
+  const pr=useK?P.kerr:P.schw;
+  pass(pr,RT.s,[],U=>{
+    gl.uniform2f(U.uRes,RT.s.w,RT.s.h);
+    gl.uniform3fv(U.uE1,Pc);gl.uniform3fv(U.uF,f2);gl.uniform3fv(U.uR,r1);gl.uniform3fv(U.uU,up2);
+    gl.uniform1f(U.uTan,tanNow);gl.uniform1f(U.uTime,time);
+    gl.uniform1f(U.uTb,m.Tb);gl.uniform1f(U.uThick,m.thick);gl.uniform1f(U.uComp,m.comp);gl.uniform1f(U.uExpo,m.expo);
+    if(useK){
+      const G=geo(), th=Math.PI/2-EL;
+      gl.uniform3fv(U.uETh,[Math.cos(th)*Math.cos(az),-Math.sin(th),Math.cos(th)*Math.sin(az)]);
+      gl.uniform3fv(U.uEPh,[-Math.sin(az),0,Math.cos(az)]);
+      const x=cam.x, Dl=x*(x+G.rp-G.rm)+G.a*G.a*0;
+      gl.uniform1f(U.uA,G.a);gl.uniform1f(U.uRc,r);gl.uniform1f(U.uThc,th);gl.uniform1f(U.uPhc,az);
+      gl.uniform1f(U.uDel,Math.max(Dl,1e-30));gl.uniform1f(U.uRH,G.rp);gl.uniform1f(U.uIsco,curIsco());
+    } else {
+      gl.uniform1f(U.uU0,1/r);gl.uniform1f(U.uEo,obs.E);gl.uniform1f(U.uSo,obs.S);gl.uniform1f(U.uFo,obs.F);
+    }
+  });
+  pass(P.bright,RT.a,[RT.s.t],U=>{gl.uniform1i(U.t,0);gl.uniform2f(U.px,1.5/RT.s.w,1.5/RT.s.h);});
+  for(const k of [1,2.5]){
+    pass(P.blur,RT.b,[RT.a.t],U=>{gl.uniform1i(U.t,0);gl.uniform2f(U.dir,k/RT.a.w,0);});
+    pass(P.blur,RT.a,[RT.b.t],U=>{gl.uniform1i(U.t,0);gl.uniform2f(U.dir,0,k/RT.a.h);});
+  }
+  let fade=1;if(state==='fall'&&fall.done)fade=Math.max(0,1-(performance.now()-fall.doneAt)/2500);
+  pass(P.comp,null,[RT.s.t,RT.a.t],U=>{gl.uniform1i(U.t,0);gl.uniform1i(U.b,1);gl.uniform1f(U.uT,time%100);gl.uniform1f(U.uFade,fade);});
+}
+
+/* ---------- overlay: probe dot ---------- */
+function drawOverlay(){
+  const dpr=Math.min(devicePixelRatio||1,2), W=ov.clientWidth, H=ov.clientHeight;
+  if(ov.width!==Math.round(W*dpr)||ov.height!==Math.round(H*dpr)){ov.width=Math.round(W*dpr);ov.height=Math.round(H*dpr);}
+  oc.setTransform(dpr,0,0,dpr,0,0);oc.clearRect(0,0,W,H);
+  if(state!=='probe'||!camBasis)return;
+  const g=probe.seen.g; if(g<1e-4)return;
+  const v=camBasis.Pc.map(x=>-x), z=dot(v,camBasis.f2); if(z<=0)return;
+  const sx=W/2+dot(v,camBasis.r1)/(z*tanNow)*H/2, sy=H/2-dot(v,camBasis.up2)/(z*tanNow)*H/2;
+  const T=Math.max(800,6500*g), col=T>5000?'255,240,220':T>3000?'255,170,90':T>1800?'230,80,30':'150,25,10';
+  const br=Math.min(1,Math.sqrt(g)*1.1+.05), rad=5+10*Math.sqrt(g);
+  const grd=oc.createRadialGradient(sx,sy,0,sx,sy,rad*4);
+  grd.addColorStop(0,`rgba(${col},${br})`);grd.addColorStop(.25,`rgba(${col},${br*.5})`);grd.addColorStop(1,`rgba(${col},0)`);
+  oc.fillStyle=grd;oc.beginPath();oc.arc(sx,sy,rad*4,0,7);oc.fill();
+}
+
+/* ---------- side map ---------- */
+function drawMap(you){
+  const dpr=Math.min(devicePixelRatio||1,2), W=mp.clientWidth, H=mp.clientHeight;
+  if(!W)return;
+  if(mp.width!==Math.round(W*dpr)){mp.width=Math.round(W*dpr);mp.height=Math.round(H*dpr);}
+  mc.setTransform(dpr,0,0,dpr,0,0);mc.clearRect(0,0,W,H);
+  const k=W/230, cx=W/2, cy=H/2+4*k, rp=geo().rp;
+  const rho=r=>14*k*(r<=rp? r/rp : 1+2.6*Math.log10(r/rp));
+  mc.font=`${11*k}px "IBM Plex Sans",sans-serif`;mc.fillStyle='#9aa0ad';mc.fillText('Set fra siden',8*k,15*k);
+  mc.strokeStyle='#ff9a3c';mc.lineWidth=3*k;mc.globalAlpha=.75;
+  const ri=rho(curIsco()), ro=rho(12);
+  mc.beginPath();mc.moveTo(cx+ri,cy);mc.lineTo(cx+ro,cy);mc.moveTo(cx-ri,cy);mc.lineTo(cx-ro,cy);mc.stroke();mc.globalAlpha=1;
+  mc.setLineDash([3*k,3*k]);mc.strokeStyle='#ffffff55';mc.lineWidth=1;mc.beginPath();mc.arc(cx,cy,rho(curPhot()),0,7);mc.stroke();mc.setLineDash([]);
+  if(GEO.kerr){mc.strokeStyle='#8ab8ff55';mc.beginPath();mc.ellipse(cx,cy,rho(1),rho(1)*.82,0,0,7);mc.stroke();}
+  mc.fillStyle='#000';mc.strokeStyle='#ffffffaa';mc.beginPath();mc.arc(cx,cy,rho(rp),0,7);mc.fill();mc.stroke();
+  const pt=(r,col,sz)=>{const d=rho(Math.max(r,1e-3)), x=cx+d*Math.cos(EL), y=cy-d*Math.sin(EL);mc.fillStyle=col;mc.beginPath();mc.arc(x,y,sz*k,0,7);mc.fill();};
+  if(state==='probe'){const g=probe.seen.g;pt(probe.seen.r,`rgba(255,${Math.round(80+150*g)},${Math.round(40+120*g)},${Math.max(.25,Math.min(1,g*3))})`,3.2);}
+  pt(you,'#8ab8ff',4);
+  mc.fillStyle='#9aa0ad';mc.textAlign='right';mc.fillText(state==='probe'?'blå: dig · rød: sonden':'blå: dig',W-8*k,15*k);mc.textAlign='left';
+}
+
+/* ---------- main loop ---------- */
+let last=performance.now(), t0=last, panelT=0;
+function frame(now){
+  const dt=Math.min((now-last)/1000,0.1);last=now;
+  if(state==='free'){
+    if(flyDir) sTarget=clamp(sTarget+flyDir*dt*0.08,0,1);
+    sCur+=(sTarget-sCur)*Math.min(1,dt*3.5);
+    if(Math.abs(sTarget-sCur)<1e-5)sCur=sTarget;
+  }
+  const cam=camState();
+  let r=cam.r, obs;
+  if(state==='fall'){
+    const wasDone=fall.done;stepFall(dt);if(fall.done&&!wasDone)fall.doneAt=performance.now();
+    r=Math.max(fall.r,1e-4);
+    const F=fall.x/r;
+    obs={E:fall.E,S:Math.sqrt(Math.max(fall.E*fall.E-F,0)),F};
+    if(r>1)sCur=clamp(sFrom(fall.x),0,1);else sCur=1;
+  } else {
+    if(state==='probe')stepProbe(dt);
+    const F=cam.x/cam.r;
+    obs={E:Math.sqrt(F),S:0,F};
+    tYou+=dt; tFar+=dt*cam.fac;
+    if(cam.useOrbit) az+=dt*(GEO.kerr?cam.Om*1.5:0.5*Math.pow(3/r,1.5));
+  }
+  if(document.activeElement!==dist) dist.value=Math.round(sCur*1000);
+  panelT+=dt;
+  if(panelT>0.08){panelT=0;updatePanel(cam);drawMap(state==='fall'?fall.r:r);}
+  if(state==='free'){$('cYou').textContent=hms(tYou);$('cFar').textContent=hms(tFar);}
+  if(ok){
+    render(r,cam,now,obs);
+    drawOverlay();
+    const lim=GEO.kerr?0.06:0.045;
+    if(dt>lim){if(++slowFrames>20&&scale>0.3){scale*=0.8;slowFrames=0;}}else slowFrames=Math.max(0,slowFrames-1);
+  }
+  requestAnimationFrame(frame);
+}
+$('mass').addEventListener('change',()=>updatePanel(camState()));
+drawTicks();
+sTarget=sCur=sFrom(19);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
