@@ -58,7 +58,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   <div class="scale" id="scaleTxt"></div>
   <div class="hud" id="hud" role="status"></div>
   <canvas id="map" aria-label="Kort set fra siden"></canvas>
-  <div class="hint" id="hint">Træk for at kigge rundt · scroll eller ↑ ↓ for at flyve</div>
+  <div class="hint" id="hint">Træk for at kigge rundt · Shift + træk ændrer højden · scroll eller ↑ ↓ for at flyve</div>
   <div id="err">Din browser understøtter ikke WebGL, så simuleringen kan ikke vises. Tallene til højre virker stadig.</div>
 </section>
 
@@ -144,6 +144,12 @@ dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-n
       <button id="mStatic" type="button" aria-pressed="true">Svæver stille</button>
       <button id="mOrbit" type="button" aria-pressed="false">I kredsløb</button>
     </div>
+  </div>
+
+  <div>
+    <div class="lbl"><span>Kamerahøjde over skiven</span><span id="elTxt">5°</span></div>
+    <input id="elev" type="range" min="-85" max="85" step="1" value="5" aria-label="Kamerahøjde over skiven">
+    <div class="chips" style="margin-top:6px"><button type="button" data-el="5">I skivens plan</button><button type="button" data-el="30">Skråt oppefra</button><button type="button" data-el="80">Ovenfra</button></div>
   </div>
 
   <div>
@@ -288,10 +294,13 @@ $('lookOut').onclick=()=>{yaw=Math.PI;pitch=0;};
 const view=$('view');
 let drag=null;
 view.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY};view.setPointerCapture(e.pointerId);});
-view.addEventListener('pointermove',e=>{if(!drag)return;yaw-=(e.clientX-drag.x)*0.005;pitch=clamp(pitch+(e.clientY-drag.y)*0.005,-1.5,1.5);drag={x:e.clientX,y:e.clientY};$('hint').style.opacity=0;});
+view.addEventListener('pointermove',e=>{if(!drag)return;if(e.shiftKey){setEl(EL*180/Math.PI-(e.clientY-drag.y)*0.3);drag={x:e.clientX,y:e.clientY};return;}yaw-=(e.clientX-drag.x)*0.005;pitch=clamp(pitch+(e.clientY-drag.y)*0.005,-1.5,1.5);drag={x:e.clientX,y:e.clientY};$('hint').style.opacity=0;});
 view.addEventListener('pointerup',()=>drag=null);view.addEventListener('pointercancel',()=>drag=null);
 view.addEventListener('wheel',e=>{e.preventDefault();if(state==='free')sTarget=clamp(sTarget-e.deltaY*0.0005,0,1);},{passive:false});
 
+function setEl(deg){deg=clamp(Math.round(deg),-85,85);EL=deg*Math.PI/180;$('elev').value=deg;$('elTxt').textContent=deg+'°';}
+$('elev').addEventListener('input',e=>setEl(+e.target.value));
+document.querySelectorAll('[data-el]').forEach(b=>b.addEventListener('click',()=>setEl(+b.dataset.el)));
 /* ---------- Kerr toggle ---------- */
 function setGeom(fn){
   const r=geo().rp+curX();
@@ -715,7 +724,7 @@ const norm=v=>{const l=Math.hypot(...v);return v.map(x=>x/l);};
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const add=(a,b,k)=>a.map((x,i)=>x+b[i]*k);
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const EL=0.09;
+let EL=5*Math.PI/180;
 let camBasis=null, tanNow=Math.tan(35*Math.PI/180);
 
 function render(r,cam,now,obs){
